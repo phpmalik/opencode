@@ -314,14 +314,34 @@ pub fn is_notice_event(ty: &str) -> bool {
 }
 
 impl Transcript {
-    /// Applies a notice event; returns whether it added one.
-    pub(super) fn apply_notice(&mut self, ty: &str, d: &Value) -> bool {
-        let Some(n) = from_event(ty, d) else { return false };
+    /// Applies a notice event; returns where it added one. An agent or model switch goes before
+    /// the prompts at the tail that no reply has started: a prompt that runs now is sent after its
+    /// switch, and the server orders the switch first.
+    pub(super) fn apply_notice(&mut self, ty: &str, d: &Value) -> Option<usize> {
+        let n = from_event(ty, d)?;
         if self.contains_id(&n.id) {
-            return false;
+            return None;
         }
-        self.messages.push(Message::Notice(n));
-        true
+        let was_synced = self.index.get_mut().is_synced(&self.messages, self.structural_rev);
+        let at = match n.kind {
+            NoticeKind::Agent { .. } | NoticeKind::Model { .. } => {
+                self.messages.len() - self.messages.iter().rev().take_while(|m| matches!(m, Message::User { .. })).count()
+            }
+            _ => self.messages.len(),
+        };
+        if at == self.messages.len() {
+            self.messages.push(Message::Notice(n));
+            self.index.get_mut().on_push(was_synced, &self.messages, self.structural_rev);
+            return Some(at);
+        }
+        self.messages.insert(at, Message::Notice(n));
+        self.advance_structural_rev();
+        if was_synced {
+            self.index.get_mut().on_insert(at, &self.messages, self.structural_rev);
+        } else {
+            self.index.get_mut().invalidate();
+        }
+        Some(at)
     }
 
     /// The run ended (`session.execution.*`): its idle marker, under the id its message takes.

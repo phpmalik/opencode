@@ -606,16 +606,7 @@ impl Transcript {
                 }
                 low
             }
-            ty if notice::is_notice_event(ty) => {
-                let was_synced = self.index.get_mut().is_synced(&self.messages, self.structural_rev);
-                let at = self.messages.len();
-                if self.apply_notice(ty, d) {
-                    self.index.get_mut().on_push(was_synced, &self.messages, self.structural_rev);
-                    Some(at)
-                } else {
-                    None
-                }
-            }
+            ty if notice::is_notice_event(ty) => self.apply_notice(ty, d),
             "session.text.started" | "session.reasoning.started" => {
                 let (msg_at, a) = self.assistant_at(&mid)?;
                 let is_text = ty == "session.text.started";
